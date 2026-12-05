@@ -1,0 +1,140 @@
+
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RAJESH ASSISTANT INFINITY 100.0</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #080d18;
+      color: #eaf3ff;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+    .app {
+      width: 100%;
+      max-width: 650px;
+      background: #111b2b;
+      border: 1px solid #263b58;
+      border-radius: 18px;
+      padding: 20px;
+    }
+    h1 { color: #55c8ff; font-size: 23px; }
+    .subtitle { color: #9eb4ce; }
+    #messages {
+      height: 350px;
+      overflow-y: auto;
+      background: #091321;
+      border-radius: 12px;
+      padding: 14px;
+      margin: 18px 0;
+    }
+    .message {
+      padding: 11px;
+      margin: 9px 0;
+      border-radius: 10px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .user { background: #173a5c; }
+    .sania { background: #202d40; }
+    .controls { display: flex; gap: 8px; }
+    input {
+      flex: 1;
+      min-width: 0;
+      padding: 13px;
+      border-radius: 9px;
+      border: 1px solid #38516f;
+      background: #091321;
+      color: white;
+    }
+    button {
+      padding: 12px 17px;
+      border: 0;
+      border-radius: 9px;
+      background: #168bd0;
+      color: white;
+      font-weight: bold;
+    }
+    button:disabled { opacity: .5; }
+    #status { color: #9eb4ce; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>RAJESH ASSISTANT INFINITY 100.0</h1>
+    <p class="subtitle">SANIA AI — Your Hindi & English Assistant</p>
+
+    <div id="messages" aria-live="polite">
+      <div class="message sania">
+        SANIA: नमस्ते! मैं आपकी AI Assistant हूँ।
+      </div>
+    </div>
+
+    <p id="status">Ready</p>
+
+    <form id="chatForm" class="controls">
+      <input id="messageInput" placeholder="अपना सवाल लिखें..." required>
+      <button id="sendButton" type="submit">Send</button>
+    </form>
+  </main>
+
+  <script>
+    const form = document.getElementById("chatForm");
+    const input = document.getElementById("messageInput");
+    const messages = document.getElementById("messages");
+    const statusText = document.getElementById("status");
+    const sendButton = document.getElementById("sendButton");
+
+    function addMessage(sender, text, className) {
+      const item = document.createElement("div");
+      item.className = "message " + className;
+      item.textContent = sender + ": " + text;
+      messages.appendChild(item);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      const message = input.value.trim();
+      if (!message) return;
+
+      addMessage("You", message, "user");
+      input.value = "";
+      sendButton.disabled = true;
+      statusText.textContent = "SANIA जवाब तैयार कर रही है...";
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.detail || "Request failed");
+        }
+
+        addMessage("SANIA", data.reply, "sania");
+        statusText.textContent = "Ready";
+      } catch (error) {
+        addMessage("System", error.message, "sania");
+        statusText.textContent = "Connection error";
+      } finally {
+        sendButton.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>
