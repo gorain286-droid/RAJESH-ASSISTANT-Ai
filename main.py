@@ -20,7 +20,7 @@ from google import genai
 
 # ============================================================
 # RAJESH ASSISTANT INFINITY 100.0
-# SINGLE FILE: FRONTEND + BACKEND + SANIA + DIAGNOSTICS
+# UNIFIED SINGLE FILE APPLICATION
 # ============================================================
 
 APP_NAME = "RAJESH ASSISTANT INFINITY 100.0"
@@ -36,28 +36,24 @@ DB_PATH = Path(
 )
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+
 GEMINI_MODEL = os.getenv(
     "GEMINI_MODEL",
     "gemini-2.5-flash"
 ).strip()
 
-ADMIN_PANEL_TOKEN = os.getenv("ADMIN_PANEL_TOKEN", "").strip()
+ADMIN_PANEL_TOKEN = os.getenv(
+    "ADMIN_PANEL_TOKEN", ""
+).strip()
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+    format="%(asctime)s | %(levelname)s | %(message)s"
 )
 
 logger = logging.getLogger("rajesh_assistant")
 
 client = None
-
-if GEMINI_API_KEY:
-    try:
-        client = genai.Client(api_key=GEMINI_API_KEY)
-        logger.info("Gemini client initialized.")
-    except Exception:
-        logger.exception("Gemini client initialization failed.")
 
 
 # ============================================================
@@ -72,6 +68,8 @@ def get_db():
         str(DB_PATH),
         timeout=30
     )
+
+    db.row_factory = sqlite3.Row
 
     try:
         db.execute("PRAGMA foreign_keys = ON")
@@ -121,12 +119,15 @@ def init_db():
 
 
 def safe_error_text(value):
-    text = str(value)
+    message = str(value)
 
     if GEMINI_API_KEY:
-        text = text.replace(GEMINI_API_KEY, "[REDACTED]")
+        message = message.replace(
+            GEMINI_API_KEY,
+            "[REDACTED]"
+        )
 
-    return text[:5000]
+    return message[:5000]
 
 
 def log_error(error_type, details):
@@ -136,16 +137,42 @@ def log_error(error_type, details):
 
     try:
         with get_db() as db:
-            db.execute(
-                """
+            db.execute("""
                 INSERT INTO error_logs
                 (error_type, error_message, created_at)
                 VALUES (?, ?, ?)
-                """,
-                (str(error_type)[:150], message, now_utc())
-            )
+            """, (
+                str(error_type)[:150],
+                message,
+                now_utc()
+            ))
+
     except Exception:
-        logger.exception("Could not save error log to database.")
+        logger.exception("Error log database failure")
+
+
+# ============================================================
+# GEMINI INITIALIZATION
+# ============================================================
+
+def initialize_gemini():
+    global client
+
+    if not GEMINI_API_KEY:
+        client = None
+        logger.warning("GEMINI_API_KEY is missing.")
+        return
+
+    try:
+        client = genai.Client(
+            api_key=GEMINI_API_KEY
+        )
+
+        logger.info("Gemini client initialized.")
+
+    except Exception:
+        client = None
+        logger.exception("Gemini initialization failed.")
 
 
 # ============================================================
@@ -154,26 +181,25 @@ def log_error(error_type, details):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    try:
-        init_db()
-        logger.info("%s database initialized.", APP_NAME)
-    except Exception:
-        logger.exception("Database initialization failed.")
-        raise
+
+    init_db()
+    initialize_gemini()
+
+    logger.info("%s started.", APP_NAME)
 
     yield
 
-    logger.info("%s shutting down.", APP_NAME)
+    logger.info("%s stopped.", APP_NAME)
 
 
 # ============================================================
-# FASTAPI APPLICATION
+# FASTAPI
 # ============================================================
 
 app = FastAPI(
     title=APP_NAME,
     version=APP_VERSION,
-    description="Unified SANIA AI Assistant and Diagnostic Dashboard",
+    description="Unified SANIA AI Assistant",
     lifespan=lifespan
 )
 
@@ -184,7 +210,9 @@ app = FastAPI(
 
 cors_origins = [
     item.strip()
-    for item in os.getenv("CORS_ORIGINS", "*").split(",")
+    for item in os.getenv(
+        "CORS_ORIGINS", "*"
+    ).split(",")
     if item.strip()
 ]
 
@@ -202,11 +230,17 @@ app.add_middleware(
 # ============================================================
 
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=10000)
+    message: str = Field(
+        min_length=1,
+        max_length=10000
+    )
 
 
 class NoteRequest(BaseModel):
-    content: str = Field(min_length=1, max_length=10000)
+    content: str = Field(
+        min_length=1,
+        max_length=10000
+    )
 
 
 # ============================================================
@@ -214,10 +248,11 @@ class NoteRequest(BaseModel):
 # ============================================================
 
 def verify_admin(token: Optional[str]):
+
     if not ADMIN_PANEL_TOKEN:
         raise HTTPException(
             status_code=503,
-            detail="Admin panel is not configured. Set ADMIN_PANEL_TOKEN."
+            detail="ADMIN_PANEL_TOKEN is not configured."
         )
 
     if not token or not secrets.compare_digest(
@@ -231,7 +266,7 @@ def verify_admin(token: Optional[str]):
 
 
 # ============================================================
-# FRONTEND HTML
+# FRONTEND
 # ============================================================
 
 HTML_PAGE = r"""
@@ -240,7 +275,8 @@ HTML_PAGE = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RAJESH ASSISTANT INFINITY</title>
+
+<title>Rajesh Assistant Infinity</title>
 
 <style>
 * {
@@ -268,24 +304,11 @@ header, .panel {
     margin-bottom: 14px;
 }
 
-h1 {
-    font-size: 22px;
-    margin: 0 0 8px;
-}
-
-h2, h3 {
-    margin-top: 5px;
-}
+h1 { font-size: 22px; }
 
 .subtitle, .small {
     color: #9bb1cc;
     font-size: 13px;
-}
-
-.tabs {
-    display: flex;
-    gap: 8px;
-    margin: 12px 0;
 }
 
 button {
@@ -301,7 +324,6 @@ button {
 
 button:disabled {
     opacity: .5;
-    cursor: not-allowed;
 }
 
 .secondary {
@@ -340,13 +362,8 @@ textarea {
     overflow-wrap: anywhere;
 }
 
-.user {
-    background: #173b65;
-}
-
-.ai {
-    background: #1b3045;
-}
+.user { background: #173b65; }
+.ai { background: #1b3045; }
 
 .status {
     padding: 10px;
@@ -356,140 +373,127 @@ textarea {
     overflow-wrap: anywhere;
 }
 
-.hidden {
-    display: none;
-}
+.hidden { display: none; }
 
 pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: 12px;
-    color: #c8ddff;
 }
 
-.online {
-    color: #55e69a;
-}
+.error { color: #ff8b8b; }
 
-.error {
-    color: #ff8b8b;
-}
 </style>
 </head>
 
 <body>
+
 <div class="container">
 
 <header>
-    <h1>RAJESH ASSISTANT INFINITY 100.0</h1>
-    <div class="subtitle">
-        SANIA AI | Backend | Frontend | System Diagnostics
-    </div>
-    <div class="small">Unified Assistant Dashboard</div>
+<h1>RAJESH ASSISTANT INFINITY 100.0</h1>
+<div class="subtitle">
+SANIA AI | Backend | Frontend | Diagnostics
+</div>
+<div class="small">Unified Assistant Dashboard</div>
 </header>
 
-<div class="tabs">
-    <button onclick="showTab('chat')">SANIA CHAT</button>
-    <button class="secondary" onclick="showTab('admin')">
-        DIAGNOSTICS
-    </button>
+<div>
+<button onclick="showTab('chat')">SANIA CHAT</button>
+<button class="secondary"
+onclick="showTab('admin')">DIAGNOSTICS</button>
 </div>
-
-<!-- CHAT SECTION -->
 
 <section id="chat">
 
 <div class="panel">
-    <h3>SANIA AI CHAT</h3>
 
-    <div id="chatlog">
-        <div class="msg ai">
-            नमस्ते! मैं SANIA हूँ। अपना सवाल लिखिए।
-        </div>
-    </div>
+<h3>SANIA AI CHAT</h3>
 
-    <textarea
-        id="message"
-        placeholder="अपना सवाल लिखें..."
-    ></textarea>
+<div id="chatlog">
+<div class="msg ai">
+नमस्ते! मैं SANIA हूँ। अपना सवाल लिखिए।
+</div>
+</div>
 
-    <button id="sendBtn" onclick="sendMessage()">
-        Send Message
-    </button>
+<textarea id="message"
+placeholder="अपना सवाल लिखें..."></textarea>
 
-    <button class="secondary" onclick="loadHistory()">
-        Load History
-    </button>
+<button id="sendBtn"
+onclick="sendMessage()">Send Message</button>
 
-    <div id="chatStatus" class="small"></div>
+<button class="secondary"
+onclick="loadHistory()">Load History</button>
+
+<div id="chatStatus" class="small"></div>
+
 </div>
 
 <div class="panel">
-    <h3>NOTES</h3>
 
-    <textarea
-        id="noteText"
-        placeholder="अपना नोट लिखें..."
-    ></textarea>
+<h3>NOTES</h3>
 
-    <button onclick="saveNote()">Save Note</button>
-    <button class="secondary" onclick="loadNotes()">
-        Load Notes
-    </button>
+<textarea id="noteText"
+placeholder="अपना नोट लिखें..."></textarea>
 
-    <div id="notes"></div>
+<button onclick="saveNote()">Save Note</button>
+
+<button class="secondary"
+onclick="loadNotes()">Load Notes</button>
+
+<div id="notes"></div>
+
 </div>
-
 </section>
 
-
-<!-- DIAGNOSTIC SECTION -->
 
 <section id="admin" class="hidden">
 
 <div class="panel">
-    <h3>ADMIN AUTHENTICATION</h3>
 
-    <input
-        id="adminToken"
-        type="password"
-        placeholder="ADMIN_PANEL_TOKEN"
-        autocomplete="off"
-    >
+<h3>ADMIN AUTHENTICATION</h3>
 
-    <button onclick="runDiagnostics()">
-        Check System
-    </button>
+<input id="adminToken"
+type="password"
+placeholder="ADMIN_PANEL_TOKEN"
+autocomplete="off">
 
-    <button class="secondary" onclick="testGemini()">
-        Test Gemini
-    </button>
+<button onclick="runDiagnostics()">
+Check System
+</button>
 
-    <div id="adminStatus" class="small"></div>
+<button class="secondary"
+onclick="testGemini()">Test Gemini</button>
+
+<div id="adminStatus" class="small"></div>
+
 </div>
 
 <div class="panel">
-    <h3>SYSTEM DIAGNOSTICS</h3>
-    <div id="diagnostics" class="status">
-        Press Check System.
-    </div>
+
+<h3>SYSTEM DIAGNOSTICS</h3>
+
+<pre id="diagnostics">Press Check System.</pre>
+
 </div>
 
 <div class="panel">
-    <h3>RECENT ERROR LOGS</h3>
 
-    <button class="secondary" onclick="loadErrors()">
-        Refresh Errors
-    </button>
+<h3>RECENT ERROR LOGS</h3>
 
-    <div id="errors"></div>
+<button class="secondary"
+onclick="loadErrors()">Refresh Errors</button>
+
+<pre id="errors"></pre>
+
 </div>
 
 </section>
+
 </div>
 
-
 <script>
+
 function showTab(tab) {
     document.getElementById("chat").classList.toggle(
         "hidden", tab !== "chat"
@@ -513,7 +517,29 @@ function addMessage(text, type) {
 }
 
 
+async function apiRequest(url, options = {}) {
+    const response = await fetch(url, options);
+
+    let data;
+
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error("Invalid server response.");
+    }
+
+    if (!response.ok) {
+        throw new Error(
+            data.detail || "Request failed."
+        );
+    }
+
+    return data;
+}
+
+
 async function sendMessage() {
+
     const input = document.getElementById("message");
     const button = document.getElementById("sendBtn");
     const status = document.getElementById("chatStatus");
@@ -532,30 +558,20 @@ async function sendMessage() {
     status.textContent = "SANIA is thinking...";
 
     try {
-        const response = await fetch("/api/chat", {
+        const data = await apiRequest("/api/chat", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
-            body: JSON.stringify({
-                message: message
-            })
+            body: JSON.stringify({message})
         });
 
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(
-                data.detail || "Chat request failed."
-            );
-        }
-
-        addMessage(data.reply || "No response received.", "ai");
+        addMessage(data.reply, "ai");
         status.textContent = "Connected";
 
     } catch (error) {
         addMessage("Error: " + error.message, "ai");
-        status.textContent = "Chat request failed.";
+        status.textContent = "Request failed.";
 
     } finally {
         button.disabled = false;
@@ -564,13 +580,9 @@ async function sendMessage() {
 
 
 async function loadHistory() {
-    try {
-        const response = await fetch("/api/history");
-        const rows = await response.json();
 
-        if (!response.ok) {
-            throw new Error("History request failed.");
-        }
+    try {
+        const rows = await apiRequest("/api/history");
 
         const log = document.getElementById("chatlog");
         log.innerHTML = "";
@@ -587,6 +599,7 @@ async function loadHistory() {
 
 
 async function saveNote() {
+
     const input = document.getElementById("noteText");
     const content = input.value.trim();
 
@@ -596,21 +609,13 @@ async function saveNote() {
     }
 
     try {
-        const response = await fetch("/api/notes", {
+        await apiRequest("/api/notes", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
-            body: JSON.stringify({
-                content: content
-            })
+            body: JSON.stringify({content})
         });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.detail || "Save failed.");
-        }
 
         input.value = "";
         await loadNotes();
@@ -622,21 +627,17 @@ async function saveNote() {
 
 
 async function loadNotes() {
+
     try {
-        const response = await fetch("/api/notes");
-        const rows = await response.json();
-
-        if (!response.ok) {
-            throw new Error("Could not load notes.");
-        }
-
+        const rows = await apiRequest("/api/notes");
         const area = document.getElementById("notes");
+
         area.innerHTML = "";
 
         rows.forEach(row => {
             const div = document.createElement("div");
-            div.className = "status";
 
+            div.className = "status";
             div.textContent =
                 row.content + " — " + row.created_at;
 
@@ -659,24 +660,17 @@ function adminHeaders() {
 
 
 async function runDiagnostics() {
+
     const output = document.getElementById("diagnostics");
     const status = document.getElementById("adminStatus");
 
     output.textContent = "Checking system...";
 
     try {
-        const response = await fetch(
+        const data = await apiRequest(
             "/api/admin/diagnostics",
-            {
-                headers: adminHeaders()
-            }
+            {headers: adminHeaders()}
         );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.detail || "Admin request failed.");
-        }
 
         output.textContent = JSON.stringify(data, null, 2);
         status.textContent = "Diagnostics loaded.";
@@ -691,24 +685,19 @@ async function runDiagnostics() {
 
 
 async function testGemini() {
+
     const status = document.getElementById("adminStatus");
 
-    status.textContent = "Testing Gemini connection...";
+    status.textContent = "Testing Gemini...";
 
     try {
-        const response = await fetch(
+        const data = await apiRequest(
             "/api/admin/test-gemini",
             {
                 method: "POST",
                 headers: adminHeaders()
             }
         );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.detail || "Gemini test failed.");
-        }
 
         status.textContent = data.message;
 
@@ -719,21 +708,14 @@ async function testGemini() {
 
 
 async function loadErrors() {
+
     const output = document.getElementById("errors");
 
     try {
-        const response = await fetch(
+        const data = await apiRequest(
             "/api/admin/errors",
-            {
-                headers: adminHeaders()
-            }
+            {headers: adminHeaders()}
         );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.detail || "Could not load errors.");
-        }
 
         output.textContent = JSON.stringify(data, null, 2);
 
@@ -744,6 +726,7 @@ async function loadErrors() {
 
 
 loadNotes();
+
 </script>
 
 </body>
@@ -752,7 +735,7 @@ loadNotes();
 
 
 # ============================================================
-# HOME PAGE: GET + HEAD
+# HOME
 # ============================================================
 
 @app.api_route(
@@ -761,7 +744,10 @@ loadNotes();
     response_class=HTMLResponse
 )
 def home():
-    return HTMLResponse(content=HTML_PAGE, status_code=200)
+    return HTMLResponse(
+        content=HTML_PAGE,
+        status_code=200
+    )
 
 
 # ============================================================
@@ -789,11 +775,11 @@ def health():
         with get_db() as db:
             db.execute("SELECT 1")
 
-    except Exception as exc:
+    except Exception:
         database_status = "error"
-        log_error("DATABASE_HEALTH", traceback.format_exc())
+        logger.exception("Database health check failed.")
 
-    overall_status = (
+    status = (
         "healthy"
         if database_status == "connected"
         else "degraded"
@@ -802,17 +788,18 @@ def health():
     return {
         "app": APP_NAME,
         "version": APP_VERSION,
-        "status": overall_status,
+        "status": status,
         "database": database_status,
         "gemini_configured": client is not None,
         "gemini_model": GEMINI_MODEL,
         "admin_configured": bool(ADMIN_PANEL_TOKEN),
+        "python_version": sys.version.split()[0],
         "timestamp": now_utc()
     }
 
 
 # ============================================================
-# SANIA AI CHAT
+# SANIA CHAT
 # ============================================================
 
 @app.post("/api/chat")
@@ -827,29 +814,25 @@ def chat(data: ChatRequest):
         )
 
     if client is None:
-        log_error(
-            "GEMINI_CONFIGURATION",
-            "Gemini API client is not configured."
-        )
-
         raise HTTPException(
             status_code=503,
-            detail="Gemini API key is not configured. Check Render Environment."
+            detail="Gemini API is not configured."
         )
 
     try:
         response = client.models.generate_content(
             model=GEMINI_MODEL,
             contents=(
-                "You are SANIA, the Hindi and English AI assistant "
-                "inside Rajesh Assistant. Be helpful, clear and safe.\n\n"
+                "You are SANIA, the Hindi and English AI "
+                "assistant inside Rajesh Assistant. "
+                "Be helpful, clear and safe.\n\n"
                 + message
             )
         )
 
         reply = response.text
 
-        if not reply:
+        if not reply or not reply.strip():
             raise RuntimeError(
                 "Gemini returned an empty response."
             )
@@ -865,21 +848,22 @@ def chat(data: ChatRequest):
         raise HTTPException(
             status_code=502,
             detail=(
-                "Gemini request failed. Check Render logs. "
+                "Gemini request failed. "
                 "Error ID: " + error_id
             )
         )
 
     try:
         with get_db() as db:
-            db.execute(
-                """
+            db.execute("""
                 INSERT INTO chat_history
                 (user_message, assistant_reply, created_at)
                 VALUES (?, ?, ?)
-                """,
-                (message, reply, now_utc())
-            )
+            """, (
+                message,
+                reply,
+                now_utc()
+            ))
 
     except Exception:
         log_error(
@@ -889,7 +873,7 @@ def chat(data: ChatRequest):
 
         raise HTTPException(
             status_code=500,
-            detail="AI replied, but chat history could not be saved."
+            detail="Chat history could not be saved."
         )
 
     return {
@@ -907,21 +891,20 @@ def history():
 
     try:
         with get_db() as db:
-            rows = db.execute(
-                """
-                SELECT id, user_message, assistant_reply, created_at
+            rows = db.execute("""
+                SELECT id, user_message,
+                       assistant_reply, created_at
                 FROM chat_history
                 ORDER BY id DESC
                 LIMIT 50
-                """
-            ).fetchall()
+            """).fetchall()
 
         return [
             {
-                "id": row[0],
-                "message": row[1],
-                "reply": row[2],
-                "created_at": row[3]
+                "id": row["id"],
+                "message": row["user_message"],
+                "reply": row["assistant_reply"],
+                "created_at": row["created_at"]
             }
             for row in rows
         ]
@@ -939,7 +922,7 @@ def history():
 
 
 # ============================================================
-# ADD NOTE
+# SAVE NOTE
 # ============================================================
 
 @app.post("/api/notes")
@@ -955,13 +938,13 @@ def add_note(data: NoteRequest):
 
     try:
         with get_db() as db:
-            cursor = db.execute(
-                """
+            cursor = db.execute("""
                 INSERT INTO notes (content, created_at)
                 VALUES (?, ?)
-                """,
-                (content, now_utc())
-            )
+            """, (
+                content,
+                now_utc()
+            ))
 
             note_id = cursor.lastrowid
 
@@ -991,19 +974,17 @@ def get_notes():
 
     try:
         with get_db() as db:
-            rows = db.execute(
-                """
+            rows = db.execute("""
                 SELECT id, content, created_at
                 FROM notes
                 ORDER BY id DESC
-                """
-            ).fetchall()
+            """).fetchall()
 
         return [
             {
-                "id": row[0],
-                "content": row[1],
-                "created_at": row[2]
+                "id": row["id"],
+                "content": row["content"],
+                "created_at": row["created_at"]
             }
             for row in rows
         ]
@@ -1039,10 +1020,12 @@ def admin_diagnostics(
 
     except Exception:
         database_status = "error"
+        logger.exception("Admin database check failed.")
 
     return {
         "app": APP_NAME,
         "version": APP_VERSION,
+        "status": "online",
         "database": database_status,
         "gemini_configured": client is not None,
         "gemini_model": GEMINI_MODEL,
@@ -1065,21 +1048,20 @@ def admin_errors(
 
     try:
         with get_db() as db:
-            rows = db.execute(
-                """
-                SELECT id, error_type, error_message, created_at
+            rows = db.execute("""
+                SELECT id, error_type,
+                       error_message, created_at
                 FROM error_logs
                 ORDER BY id DESC
                 LIMIT 50
-                """
-            ).fetchall()
+            """).fetchall()
 
         return [
             {
-                "id": row[0],
-                "type": row[1],
-                "message": row[2],
-                "created_at": row[3]
+                "id": row["id"],
+                "type": row["error_type"],
+                "message": row["error_message"],
+                "created_at": row["created_at"]
             }
             for row in rows
         ]
@@ -1094,7 +1076,7 @@ def admin_errors(
 
 
 # ============================================================
-# ADMIN GEMINI CONNECTION TEST
+# ADMIN GEMINI TEST
 # ============================================================
 
 @app.post("/api/admin/test-gemini")
@@ -1107,7 +1089,7 @@ def admin_test_gemini(
     if client is None:
         raise HTTPException(
             status_code=503,
-            detail="Gemini client is not configured. Check GEMINI_API_KEY."
+            detail="Gemini API is not configured."
         )
 
     try:
@@ -1135,10 +1117,10 @@ def admin_test_gemini(
 
         raise HTTPException(
             status_code=502,
-            detail="Gemini test failed. Check Render logs and error panel."
+            detail="Gemini test failed. Check Render logs."
         )
 
 
 # ============================================================
-# ROOT APPLICATION END
+# APPLICATION END
 # ============================================================
