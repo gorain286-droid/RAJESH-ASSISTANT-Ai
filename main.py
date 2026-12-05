@@ -1,0 +1,166 @@
+
+import os
+import sqlite3
+from datetime import datetime
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from google import genai
+
+APP_NAME = "RAJESH ASSISTANT INFINITY 100.0"
+DB_PATH = os.getenv("DT_DB_PATH", "rajesh_assistant.db")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+
+
+def init_db():
+    with sqlite3.connect(DB_PATH) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS chat_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_message TEXT NOT NULL,
+                assistant_reply TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title=APP_NAME, version="100.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
+    allow_credentials=True,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
+
+class ChatRequest(BaseModel):
+    message: str
+
+
+class NoteRequest(BaseModel):
+    content: str
+
+
+@app.get("/")
+def home():
+    return {
+        "app": APP_NAME,
+        "version": "100.0",
+        "status": "running",
+        "persona": "SANIA"
+    }
+
+
+@app.get("/api/health")
+def health():
+    return {
+        "status": "healthy",
+        "gemini_configured": client is not None
+    }
+
+
+@app.post("/api/chat")
+def chat(data: ChatRequest):
+    message = data.message.strip()
+
+    if not message:
+        raise HTTPException(status_code=400, detail="Message is required")
+
+    if client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Gemini API key is not configured"
+        )
+
+    try:
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=(
+                "You are SANIA, the Hindi and English AI assistant "
+                "inside Rajesh Assistant. Be helpful, clear and safe.\n\n"
+                f"User: {message}"
+            )
+        )
+
+        reply = response.text or "माफ़ कीजिए, जवाब नहीं मिल पाया।"
+
+        with sqlite3.connect(DB_PATH) as db:
+            db.execute(
+                """INSERT INTO chat_history
+                   (user_message, assistant_reply, created_at)
+                   VALUES (?, ?, ?)""",
+                (message, reply, datetime.now().isoformat())
+            )
+
+        return {"reply": reply, "persona": "SANIA"}
+
+    except Exception as error:
+        raise HTTPException(status_code=500, detail="AI request failed")
+
+
+@app.get("/api/history")
+def history():
+    with sqlite3.connect(DB_PATH) as db:
+        rows = db.execute(
+            """SELECT id, user_message, assistant_reply, created_at
+               FROM chat_history ORDER BY id DESC LIMIT 50"""
+        ).fetchall()
+
+    return [
+        {
+            "id": row[0],
+            "message": row[1],
+            "reply": row[2],
+            "created_at": row[3]
+        }
+        for row in rows
+    ]
+
+
+@app.post("/api/notes")
+def add_note(data: NoteRequest):
+    content = data.content.strip()
+
+    if not content:
+        raise HTTPException(status_code=400, detail="Note cannot be empty")
+
+    with sqlite3.connect(DB_PATH) as db:
+        cursor = db.execute(
+            "INSERT INTO notes (content, created_at) VALUES (?, ?)",
+            (content, datetime.now().isoformat())
+        )
+
+    return {"id": cursor.lastrowid, "message": "Note saved"}
+
+
+@app.get("/api/notes")
+def get_notes():
+    with sqlite3.connect(DB_PATH) as db:
+        rows = db.execute(
+            "SELECT id, content, created_at FROM notes ORDER BY id DESC"
+        ).fetchall()
+
+    return [
+        {"id": row[0], "content": row[1], "created_at": row[2]}
+        for row in rows
+    ]
