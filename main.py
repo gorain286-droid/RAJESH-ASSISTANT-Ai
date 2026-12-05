@@ -1,16 +1,21 @@
 
 import os
 import sqlite3
+from pathlib import Path
 from datetime import datetime
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from google import genai
 
 APP_NAME = "RAJESH ASSISTANT INFINITY 100.0"
-DB_PATH = os.getenv("DT_DB_PATH", "rajesh_assistant.db")
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = os.getenv("DT_DB_PATH", str(BASE_DIR / "rajesh_assistant.db"))
+INDEX_FILE = BASE_DIR / "index.html"
+
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
@@ -27,6 +32,7 @@ def init_db():
                 created_at TEXT NOT NULL
             )
         """)
+
         db.execute("""
             CREATE TABLE IF NOT EXISTS notes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,11 +48,17 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title=APP_NAME, version="100.0", lifespan=lifespan)
+app = FastAPI(
+    title=APP_NAME,
+    version="100.0",
+    lifespan=lifespan
+)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
+    allow_origins=os.getenv(
+        "CORS_ORIGINS", "http://localhost:3000"
+    ).split(","),
     allow_credentials=True,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "Authorization"],
@@ -63,17 +75,19 @@ class NoteRequest(BaseModel):
 
 @app.get("/")
 def home():
-    return {
-        "app": APP_NAME,
-        "version": "100.0",
-        "status": "running",
-        "persona": "SANIA"
-    }
+    if not INDEX_FILE.exists():
+        raise HTTPException(
+            status_code=500,
+            detail="index.html file not found"
+        )
+
+    return FileResponse(INDEX_FILE)
 
 
 @app.get("/api/health")
 def health():
     return {
+        "app": APP_NAME,
         "status": "healthy",
         "gemini_configured": client is not None
     }
@@ -84,7 +98,10 @@ def chat(data: ChatRequest):
     message = data.message.strip()
 
     if not message:
-        raise HTTPException(status_code=400, detail="Message is required")
+        raise HTTPException(
+            status_code=400,
+            detail="Message is required"
+        )
 
     if client is None:
         raise HTTPException(
@@ -98,7 +115,7 @@ def chat(data: ChatRequest):
             contents=(
                 "You are SANIA, the Hindi and English AI assistant "
                 "inside Rajesh Assistant. Be helpful, clear and safe.\n\n"
-                f"User: {message}"
+                + message
             )
         )
 
@@ -106,24 +123,36 @@ def chat(data: ChatRequest):
 
         with sqlite3.connect(DB_PATH) as db:
             db.execute(
-                """INSERT INTO chat_history
-                   (user_message, assistant_reply, created_at)
-                   VALUES (?, ?, ?)""",
+                """
+                INSERT INTO chat_history
+                (user_message, assistant_reply, created_at)
+                VALUES (?, ?, ?)
+                """,
                 (message, reply, datetime.now().isoformat())
             )
 
-        return {"reply": reply, "persona": "SANIA"}
+        return {
+            "reply": reply,
+            "persona": "SANIA"
+        }
 
-    except Exception as error:
-        raise HTTPException(status_code=500, detail="AI request failed")
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="AI service request failed"
+        )
 
 
 @app.get("/api/history")
 def history():
     with sqlite3.connect(DB_PATH) as db:
         rows = db.execute(
-            """SELECT id, user_message, assistant_reply, created_at
-               FROM chat_history ORDER BY id DESC LIMIT 50"""
+            """
+            SELECT id, user_message, assistant_reply, created_at
+            FROM chat_history
+            ORDER BY id DESC
+            LIMIT 50
+            """
         ).fetchall()
 
     return [
@@ -142,25 +171,41 @@ def add_note(data: NoteRequest):
     content = data.content.strip()
 
     if not content:
-        raise HTTPException(status_code=400, detail="Note cannot be empty")
+        raise HTTPException(
+            status_code=400,
+            detail="Note cannot be empty"
+        )
 
     with sqlite3.connect(DB_PATH) as db:
         cursor = db.execute(
-            "INSERT INTO notes (content, created_at) VALUES (?, ?)",
+            """
+            INSERT INTO notes (content, created_at)
+            VALUES (?, ?)
+            """,
             (content, datetime.now().isoformat())
         )
 
-    return {"id": cursor.lastrowid, "message": "Note saved"}
+    return {
+        "id": cursor.lastrowid,
+        "message": "Note saved"
+    }
 
 
 @app.get("/api/notes")
 def get_notes():
     with sqlite3.connect(DB_PATH) as db:
         rows = db.execute(
-            "SELECT id, content, created_at FROM notes ORDER BY id DESC"
+            """
+            SELECT id, content, created_at
+            FROM notes
+            ORDER BY id DESC
+            """
         ).fetchall()
 
     return [
-        {"id": row[0], "content": row[1], "created_at": row[2]}
-        for row in rows
-    ]
+        {
+            "id": row[0],
+            "content": row[1],
+            "created_at": row[2]
+        }
+        for row in rotAPI,roort
